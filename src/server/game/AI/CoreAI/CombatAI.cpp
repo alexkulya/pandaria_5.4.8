@@ -16,6 +16,7 @@
 */
 
 #include "CombatAI.h"
+#include "Spell.h"
 #include "SpellMgr.h"
 #include "SpellInfo.h"
 #include "Vehicle.h"
@@ -125,10 +126,31 @@ void CasterAI::InitializeAI()
     CombatAI::InitializeAI();
 
     m_attackDist = 30.0f;
-    for (SpellVct::iterator itr = spells.begin(); itr != spells.end(); ++itr)
-        if (AISpellInfo[*itr].condition == AICOND_COMBAT && m_attackDist > GetAISpellInfo(*itr)->maxRange)
-            m_attackDist = GetAISpellInfo(*itr)->maxRange;
-    if (m_attackDist == 30.0f)
+    bool hasAttackSpell = false;
+    for (uint32 spellId : spells)
+    {
+        AISpellInfoType const& info = AISpellInfo[spellId];
+        if (info.condition != AICOND_COMBAT)
+            continue;
+
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+        // Self-centered attacks such as Arcane Explosion still need a chase distance.
+        if (info.target == AITARGET_ALLY || info.target == AITARGET_BUFF ||
+            (info.target == AITARGET_SELF && spellInfo->IsPositive()))
+            continue;
+
+        hasAttackSpell = true;
+        if (info.target != AITARGET_SELF && spellInfo->RangeEntry && spellInfo->RangeEntry->type == SPELL_RANGE_MELEE)
+        {
+            // A zero chase offset uses the movement generator's melee reach check.
+            m_attackDist = 0.0f;
+            break;
+        }
+
+        m_attackDist = std::min(m_attackDist, info.maxRange);
+    }
+
+    if (!hasAttackSpell)
         m_attackDist = MELEE_RANGE;
 }
 
